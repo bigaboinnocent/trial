@@ -22,26 +22,42 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const requiredEnv = ["MONGODB_URI", "JWT_SECRET", "ADMIN_EMAIL", "ADMIN_PASSWORD"];
+const requiredEnv = [
+  "MONGODB_URI",
+  "JWT_SECRET",
+  "ADMIN_EMAIL",
+  "ADMIN_PASSWORD",
+];
+
 const missing = requiredEnv.filter((key) => !process.env[key]);
+
 if (missing.length) {
-  console.error(`\n[FATAL] Missing required .env values: ${missing.join(", ")}`);
-  console.error("Copy backend/.env.example to backend/.env and fill these in.\n");
+  console.error(
+    `\n[FATAL] Missing required .env values: ${missing.join(", ")}`
+  );
   process.exit(1);
 }
 
 const app = express();
 
+
 app.use(
   cors({
-    origin: (process.env.CLIENT_ORIGIN || "http://localhost:5173").split(","),
+    origin: true,
     credentials: true,
   })
 );
+
 app.use(express.json());
 app.use(morgan("dev"));
 
-app.get("/api/health", (req, res) => res.json({ status: "ok" }));
+
+app.get("/api/health", (req, res) => {
+  res.json({
+    status: "ok",
+    message: "API is running",
+  });
+});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/about", aboutRoutes);
@@ -50,52 +66,70 @@ app.use("/api/experience", experienceRoutes);
 app.use("/api/education", educationRoutes);
 app.use("/api/contact", contactRoutes);
 
-// --- Serve the built React app from the same server ---
-// `npm start` runs `vite build` first, which outputs static files here.
+
 const frontendDist = path.join(__dirname, "..", "frontend", "dist");
 const indexHtml = path.join(frontendDist, "index.html");
 
 if (fs.existsSync(indexHtml)) {
+  console.log(`[Frontend] Serving React app from ${frontendDist}`);
+
   app.use(express.static(frontendDist));
 
-  // Any non-API, non-file route falls through to index.html so React
-  // Router can handle client-side paths like /admin or /admin/projects.
+  // React Router fallback
   app.get(/^(?!\/api).*/, (req, res) => {
     res.sendFile(indexHtml);
   });
 } else {
+  console.warn("[Frontend] frontend/dist/index.html not found");
+
   app.get("/", (req, res) => {
-    res
-      .status(503)
-      .send(
-        "Frontend build not found. Run `npm run build` (or `npm start` from the project root) to generate frontend/dist."
-      );
+    res.status(503).send(
+      "Frontend build not found. Please build the frontend first."
+    );
   });
 }
+
 
 app.use(notFound);
 app.use(errorHandler);
 
-// Creates the single admin account from .env the first time the server runs.
-// This is the account you'll use to log in at /admin/login.
+// =========================
+// CREATE ADMIN
+// =========================
+
 const ensureAdminExists = async () => {
-  const existing = await Admin.findOne({ email: process.env.ADMIN_EMAIL.toLowerCase() });
+  const existing = await Admin.findOne({
+    email: process.env.ADMIN_EMAIL.toLowerCase(),
+  });
+
   if (existing) return;
 
   await Admin.create({
     email: process.env.ADMIN_EMAIL.toLowerCase(),
-    password: process.env.ADMIN_PASSWORD, // hashed automatically by the Admin model
+    password: process.env.ADMIN_PASSWORD,
     name: "Admin",
   });
-  console.log(`[Admin] Created admin account for ${process.env.ADMIN_EMAIL}`);
+
+  console.log(
+    `[Admin] Created admin account for ${process.env.ADMIN_EMAIL}`
+  );
 };
 
-const start = async () => {
-  await connectDB();
-  await ensureAdminExists();
 
-  const port = process.env.PORT || 5000;
-  app.listen(port, () => console.log(`[Server] Running on http://localhost:${port}`));
+const start = async () => {
+  try {
+    await connectDB();
+    await ensureAdminExists();
+
+    const port = process.env.PORT || 5000;
+
+    app.listen(port, "0.0.0.0", () => {
+      console.log(`[Server] Running on port ${port}`);
+    });
+  } catch (error) {
+    console.error("[Server] Failed to start:", error);
+    process.exit(1);
+  }
 };
 
 start();
