@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  // Frontend and backend are served from the same Render domain.
+ 
   baseURL: "/api",
 });
 
